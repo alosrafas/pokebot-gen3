@@ -5,12 +5,16 @@ SRC=/src
 WORK=/work
 MGBA_ROOT=/home/mgba
 VERSION="${POKEBOT_VERSION:-dev}"
+TARGET_ARCH="${POKEBOT_TARGET_ARCH:-arm64}"
 APP_NAME="Pokebot-Gen3"
+PY_ARCH="$(python3 -c 'import sysconfig; print(sysconfig.get_platform().split("-", 1)[1])')"
+BUILD_JOBS="${POKEBOT_BUILD_JOBS:-$(nproc)}"
+LIBMGBA_BUILD_DIR="build/linux-${PY_ARCH}"
 
-echo "==> Building Linux arm64 release ${VERSION}"
+echo "==> Building Linux ${TARGET_ARCH} release ${VERSION}"
 
 # ---------------------------------------------------------------------------
-# mGBA + libmgba-py (built once and cached in build/linux-arm64/home/mgba)
+# mGBA + libmgba-py (built once and cached in build/linux-<arch>/home/mgba)
 # ---------------------------------------------------------------------------
 mkdir -p "$MGBA_ROOT"
 if [ ! -d "$MGBA_ROOT/src/.git" ]; then
@@ -63,16 +67,17 @@ if [ ! -f "$MGBA_ROOT/src/build/libmgba.so.0.10.5" ]; then
         -DUSE_DEBUGGERS=OFF -DUSE_FFMPEG=OFF -DUSE_DISCORD_RPC=OFF \
         -DUSE_LIBZIP=OFF -DUSE_MINIZIP=OFF -DUSE_SQLITE3=OFF -DUSE_ELF=OFF \
         -DUSE_LUA=OFF -DUSE_LZMA=OFF -DUSE_EPOXY=OFF \
-        -DBUILD_GL=OFF -DBUILD_GLES2=OFF -DBUILD_GLES3=OFF -DENABLE_SCRIPTING=OFF
-    cmake --build "$MGBA_ROOT/src/build" --target mgba -j"$(nproc)"
+        -DBUILD_GL=OFF -DBUILD_GLES2=OFF -DBUILD_GLES3=OFF -DENABLE_SCRIPTING=OFF \
+        -DBUILD_LTO=OFF
+    cmake --build "$MGBA_ROOT/src/build" --target mgba -j"$BUILD_JOBS"
 fi
 
-if [ ! -f "$MGBA_ROOT/libmgba-py/build/linux-aarch64/mgba/_pylib.abi3.so" ]; then
-    echo "==> Building libmgba-py"
+if [ ! -f "$MGBA_ROOT/libmgba-py/${LIBMGBA_BUILD_DIR}/mgba/_pylib.abi3.so" ]; then
+    echo "==> Building libmgba-py (${PY_ARCH})"
     (
         cd "$MGBA_ROOT/libmgba-py"
-        rm -rf build/linux-aarch64 build/temp.linux-aarch64-cpython-*
-        BUILD_DIR=build python3 setup.py build --build-lib build/linux-aarch64
+        rm -rf "${LIBMGBA_BUILD_DIR}" build/temp.linux-"${PY_ARCH}"-cpython-*
+        BUILD_DIR=build python3 setup.py build --build-lib "${LIBMGBA_BUILD_DIR}"
     )
 fi
 
@@ -83,7 +88,7 @@ mkdir -p "$WORK/cartool-build"
 if [ ! -x "$WORK/cartool-build/cartool" ]; then
     echo "==> Building cartool"
     cmake -S "$SRC/tools/cartool" -B "$WORK/cartool-build" -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$WORK/cartool-build" --target cartool -j"$(nproc)"
+    cmake --build "$WORK/cartool-build" --target cartool -j"$BUILD_JOBS"
 fi
 
 # ---------------------------------------------------------------------------
@@ -141,8 +146,8 @@ EOF
 
 rm -rf "$WORK/stage/mgba"
 mkdir -p "$WORK/stage/mgba"
-cp "$MGBA_ROOT/libmgba-py/build/linux-aarch64/mgba/"*.py "$WORK/stage/mgba/"
-cp "$MGBA_ROOT/libmgba-py/build/linux-aarch64/mgba/_pylib.abi3.so" "$WORK/stage/mgba/"
+cp "$MGBA_ROOT/libmgba-py/${LIBMGBA_BUILD_DIR}/mgba/"*.py "$WORK/stage/mgba/"
+cp "$MGBA_ROOT/libmgba-py/${LIBMGBA_BUILD_DIR}/mgba/_pylib.abi3.so" "$WORK/stage/mgba/"
 chmod +x "$WORK/stage/mgba/_pylib.abi3.so"
 patchelf --set-rpath '$ORIGIN' "$WORK/stage/mgba/_pylib.abi3.so"
 cp "$MGBA_ROOT/src/build/libmgba.so.0.10.5" "$WORK/stage/mgba/libmgba.so.0.10"
@@ -260,9 +265,9 @@ TCL_LIB="$(ldconfig -p | awk '$1 == "libtcl8.6.so" { print $NF; exit }')"
 BLT_LIB="$(ldconfig -p | awk '$1 == "libBLT.2.5.so.8.6" { print $NF; exit }')"
 copy_lib_closure \
     libportaudio.so.2 \
-    "${TK_LIB:-/usr/lib/aarch64-linux-gnu/libtk8.6.so}" \
-    "${TCL_LIB:-/usr/lib/aarch64-linux-gnu/libtcl8.6.so}" \
-    "${BLT_LIB:-}"
+    "${TK_LIB}" \
+    "${TCL_LIB}" \
+    "${BLT_LIB}"
 
 # ALSA's configuration data is required as soon as libportaudio is loaded.
 cp -a /usr/share/alsa "$APPDIR/usr/share/alsa"
@@ -343,18 +348,20 @@ chmod +x "$APPDIR/AppRun"
 # ---------------------------------------------------------------------------
 TOOLS_DIR="$WORK/tools"
 mkdir -p "$TOOLS_DIR"
-APPIMAGETOOL="$TOOLS_DIR/appimagetool-aarch64.AppImage"
-if [ ! -x "$APPIMAGETOOL" ]; then
-    echo "==> Downloading appimagetool (aarch64)"
-    curl -fsSL -o "$APPIMAGETOOL" \
-        "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-aarch64.AppImage"
-    chmod +x "$APPIMAGETOOL"
+RUNTIME="$TOOLS_DIR/type2-runtime-${PY_ARCH}"
+if [ ! -s "$RUNTIME" ]; then
+    echo "==> Downloading AppImage type2 runtime (${PY_ARCH})"
+    curl -fsSL -o "$RUNTIME" \
+        "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-${PY_ARCH}"
 fi
 
 mkdir -p /out
-OUTPUT="/out/${APP_NAME}-${VERSION}-linux-arm64.AppImage"
+OUTPUT="/out/${APP_NAME}-${VERSION}-linux-${TARGET_ARCH}.AppImage"
 echo "==> Packaging ${OUTPUT}"
 rm -f "$OUTPUT"
-APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL" --no-appstream "$APPDIR" "$OUTPUT"
+rm -f "$WORK/payload.squashfs"
+mksquashfs "$APPDIR" "$WORK/payload.squashfs" \
+    -root-owned -no-xattrs -noappend -comp gzip -b 131072 -quiet
+cat "$RUNTIME" "$WORK/payload.squashfs" > "$OUTPUT"
 chmod +x "$OUTPUT"
 echo "==> Done: $OUTPUT"
