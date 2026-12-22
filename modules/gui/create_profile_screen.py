@@ -1,11 +1,13 @@
 import re
-from tkinter import StringVar, Tk, ttk
+from tkinter import StringVar, Tk, simpledialog, ttk
 from typing import Union, Callable
 
 import plyer
 from PIL import Image, ImageOps, ImageTk
 
+from modules.console import console
 from modules.gui.scaling import get_integer_ui_scale, scaled
+from modules.operator_device import OperatorDeviceError, import_profile_from_operator
 from modules.profiles import Profile, create_profile, list_available_profiles, profile_directory_exists
 from modules.roms import ROM, list_available_roms
 from modules.runtime import get_sprites_path
@@ -107,11 +109,13 @@ class CreateProfileScreen:
             if value == "":
                 new_game_button.config(state="disabled")
                 load_save_button.config(state="disabled")
+                import_button.config(state="disabled")
                 entry.state(["invalid"])
                 message_label.config(text="Please enter a profile name.")
             elif not name_pattern.match(value):
                 new_game_button.config(state="disabled")
                 load_save_button.config(state="disabled")
+                import_button.config(state="disabled")
                 entry.state(["invalid"])
                 message_label.config(
                     text=(
@@ -123,11 +127,13 @@ class CreateProfileScreen:
             elif profile_directory_exists(value):
                 new_game_button.config(state="disabled")
                 load_save_button.config(state="disabled")
+                import_button.config(state="disabled")
                 entry.state(["invalid"])
                 message_label.config(text=f'A profile named "{value}" already exists.', foreground="red")
             else:
                 new_game_button.config(state="normal")
                 load_save_button.config(state="normal")
+                import_button.config(state="normal")
                 entry.state(["!invalid"])
                 message_label.config(text="")
                 message_label.grid_remove()
@@ -199,6 +205,20 @@ class CreateProfileScreen:
                 on_selection=handle_selected_file,
             )
 
+        def handle_import_from_operator_press():
+            name = sv_name.get()
+            message_label.config(text="Reading ROM and save from Operator...", foreground="")
+            message_label.grid(row=3, column=0, columnspan=2)
+            self.window.update_idletasks()
+            try:
+                profile = import_profile_from_operator(name)
+            except OperatorDeviceError as error:
+                message_label.config(text=str(error), foreground="red")
+                message_label.grid(row=3, column=0, columnspan=2)
+                return
+            console.print(f"[green]Imported profile [cyan]{profile.path.name}[/] from Operator.[/]")
+            self.return_profile(profile)
+
         button_container = ttk.Frame(container, padding=(0, 15, 0, 5))
         button_container.grid(row=2, column=0, columnspan=2)
         button_container.columnconfigure(0, weight=1)
@@ -224,6 +244,15 @@ class CreateProfileScreen:
         )
         load_save_button.grid(column=2, row=0)
 
+        import_button = ttk.Button(
+            button_container,
+            text="Import ROM & Save from Operator",
+            cursor="hand2",
+            state="disabled",
+            command=handle_import_from_operator_press,
+        )
+        import_button.grid(column=0, row=1, columnspan=3, pady=(10, 0))
+
         message_label = ttk.Label(container, text="", wraplength=340, padding=(0, 15, 0, 0))
 
     def _show_missing_roms_screen(self) -> None:
@@ -244,5 +273,25 @@ class CreateProfileScreen:
                 self.disable()
                 self.enable()
 
-        button = ttk.Button(group, text="Try again", command=handle_button_click, cursor="hand2")
-        button.grid(row=1, column=0, sticky="N")
+        def handle_import_click() -> None:
+            profile_name = simpledialog.askstring(
+                "Import from Operator", "Profile name:", parent=self.window
+            )
+            if profile_name is None:
+                return
+            try:
+                profile = import_profile_from_operator(profile_name.strip())
+            except OperatorDeviceError as error:
+                message.config(text=str(error), foreground="red")
+                return
+            console.print(f"[green]Imported profile [cyan]{profile.path.name}[/] from Operator.[/]")
+            self.return_profile(profile)
+
+        button_container = ttk.Frame(group)
+        button_container.grid(row=1, column=0)
+        button = ttk.Button(button_container, text="Try again", command=handle_button_click, cursor="hand2")
+        button.grid(row=0, column=0, padx=5, sticky="N")
+        import_button = ttk.Button(
+            button_container, text="Import from Operator", command=handle_import_click, cursor="hand2"
+        )
+        import_button.grid(row=0, column=1, padx=5, sticky="N")

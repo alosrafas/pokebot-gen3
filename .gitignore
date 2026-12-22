@@ -22,3 +22,13 @@ plugins/
 tests/last_frame_timeout.png
 tests/runner/logs/
 modules/web/static/stream-overlay/config.js
+
+# Local bot runtime environment and user data
+/pokebot/
+/profiles_from_pc/
+/operator-sdk-c/
+*.sav
+*.py[cod]
+.DS_Store
+*.log
+/pokebot-*.zip

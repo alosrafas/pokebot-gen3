@@ -3,7 +3,9 @@
 
 [![Discord](wiki/images/badge_discord.svg)](https://discord.com/invite/UtxR3cazUa) [![YouTube](wiki/images/badge_youtube.svg)](https://www.youtube.com/@40_Cakes/streams)
 
-**PokéBot Gen3** is a shiny hunting bot, written in Python that runs `libmgba` + mGBA Python bindings under the hood. Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen are supported. 
+**PokéBot Gen3** is a shiny hunting bot, written in Python that runs `libmgba` + mGBA Python bindings under the hood. Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen are supported.
+
+> **Modification notice:** This repository is a modified version of [PokéBot Gen3 by 40Cakes](https://github.com/40Cakes/pokebot-gen3), with Epilogue Operator support added on 2026-12-22. It is distributed under the GNU GPL v3.0 (`LICENSE`); see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for credits and third-party licences.
 
 Initially created to complete a Prof. Oak and Living ✨Shiny✨ Dex Challenge in Pokémon Emerald, a 24/7 livestream of the challenge can be found ongoing [here](https://www.youtube.com/watch?v=aQWyyI7JmTk).
 
@@ -15,6 +17,62 @@ Visit the [wiki](wiki/Readme.md) for information:
 - ❓ [Getting Started](wiki/pages/Getting%20Started.md)
 - 🎮 [Emulator Input Mapping](wiki/pages/Configuration%20-%20Key%20Mappings.md)
 - 🔎 [Pokémon by Bot Mode](wiki/pages/Pokemon%20By%20Bot%20Mode.md)
+
+# 🔌 Epilogue Operator Integration
+
+PokéBot can talk to an **Epilogue Operator** cartridge reader/writer through the upstream [Operator SDK](https://github.com/epilogue-co/operator-sdk-c) ([documentation](https://preview.epilogue.co/developers/sdk/c)). This lets you use a real Game Boy Advance cartridge as the source and destination for your profile's ROM and save file.
+
+**Requirements**
+- An Epilogue GB Operator with firmware **10.1.0 or newer**, or an SN Operator with firmware **1.1.0 or newer** (firmware must include the SDK commands).
+- Only **Game Boy Advance (Gen 3)** cartridges are supported: original Pokémon Ruby, Sapphire, Emerald, FireRed and LeafGreen ROMs, with a 128 KiB save.
+- Writes are refused on cartridges flagged as flashcarts or counterfeit.
+- Use with cartridges you own.
+
+**Features**
+- **Import a profile from a cartridge** — In the profile creation screen, enter a profile name and click **Import ROM & Save from Operator**. PokéBot dumps the ROM and save from the cartridge, validates the ROM, creates the profile, and starts it. If no compatible ROM is in `roms/` yet, it is added automatically. On the "no ROMs found" screen there is also an **Import from Operator** button.
+  - The original device save is kept at `profiles/<profile>/saves/<timestamp>_operator_import.sav`.
+  - Profiles created from an Operator start from the cartridge save; there is no save state, so continue from the in-game menu.
+- **Download the cartridge save into the bot** — **Emulator → Download Save from Operator Cartridge** reads the save from the cartridge, asks for confirmation, replaces the emulator's save with it, and restarts the emulator. Use this after playing on a real GBA/cartridge and wanting the bot to pick up that progress.
+  - Before replacing anything, the old save is backed up to `profiles/<profile>/saves/<timestamp>_before_operator_download.sav` and the old state to `profiles/<profile>/states/<timestamp>_before_operator_download.ss1`.
+  - Unsaved progress in the current emulator session is discarded, so save in-game first if you need it.
+- **Upload the emulator save back to the cartridge** — **Emulator → Upload Save to Operator Cartridge** writes the emulator's current save to the cartridge after confirmation. Save your progress **in-game** first. The upload runs in the background, shows progress, and verifies the written save by reading it back from the cartridge.
+
+## Building the Operator helper (`cartool`)
+
+All hardware access goes through the `cartool` command-line helper in `tools/cartool/`. It is built against the upstream [epilogue-co/operator-sdk-c](https://github.com/epilogue-co/operator-sdk-c) repository, which CMake fetches automatically during the first build (pinned to a known-compatible revision in `tools/cartool/CMakeLists.txt`). **You normally do not need to build it manually:** on the first Operator action, PokéBot checks whether a compatible `cartool` for the current OS/architecture exists (by running `cartool --version`) and, if not, builds one automatically with CMake.
+
+- Automatic builds are placed in `build/pokebot-<os>-<arch>/` (for example `pokebot-darwin-arm64` or `pokebot-linux-x86_64`). The upstream SDK checkout is stored inside that build folder, so it is cached after the first build.
+- Compatible manual builds at `tools/cartool/build/cartool` are also detected and reused.
+- Auto-building requires **CMake** on `PATH`, **Git** (to fetch the upstream SDK on the first build) and a C99 compiler:
+  - macOS: Xcode Command Line Tools (`xcode-select --install`, which includes Git) plus CMake
+  - Linux: `build-essential` (or equivalent), `git` plus CMake
+  - Windows: MSVC Build Tools or MinGW, Git plus CMake
+
+Manual build:
+
+```sh
+cd tools/cartool
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+The resulting helper is at `tools/cartool/build/cartool` (or `build/Release/cartool.exe` with multi-config generators). To build against a local Operator SDK checkout instead of fetching it from GitHub, pass `-DOPSDK_DIR=/path/to/operator-sdk-c` at configure time (or set the `OPSDK_DIR` environment variable when using PokéBot's automatic build).
+
+Useful `cartool` commands:
+
+```sh
+cartool --version                    # helper/API compatibility version
+cartool info [--json] [PORT]         # show Operator and cartridge info
+cartool rom OUTPUT.rom [PORT]        # dump the cartridge ROM
+cartool save OUTPUT.sav [PORT]       # dump the cartridge save
+cartool write-save INPUT.sav [PORT]  # write and verify a save on the cartridge
+cartool rtc [PORT]                   # read the cartridge RTC
+```
+
+Environment overrides:
+- `OPSDK_CARTOOL=/path/to/cartool` — force a specific helper binary. It must report a compatible `cartool --version`.
+- `OPSDK_PORT=/dev/...` — use a specific serial port instead of auto-detecting the Operator.
+- `OPSDK_DIR=/path/to/operator-sdk-c` — build against a local Operator SDK source checkout instead of fetching the pinned upstream revision.
 
 # ✨ Preamble
 
@@ -47,10 +105,15 @@ The bot is frame perfect and can _technically_ cheat by reading data from any po
 
 # ❤ Attributions
 
+Original project:
+
+- [PokéBot Gen3](https://github.com/40Cakes/pokebot-gen3) by 40Cakes (GPL-3.0). This repository is a modified derivative; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the modification note and full third-party credits.
+
 Core functionality:
 
 - [mGBA](https://github.com/mgba-emu/mgba)
 - [libmgba-py](https://github.com/hanzi/libmgba-py/)
+- [Epilogue Operator SDK](https://github.com/epilogue-co/operator-sdk-c) ([documentation](https://preview.epilogue.co/developers/sdk/c)) — used by `tools/cartool/` under the Epilogue Operator SDK License (`tools/cartool/LICENSE.operator-sdk`). Epilogue and Operator are trademarks of Parametric Semiconductors S.R.L.; this project is not affiliated with or endorsed by Epilogue.
 
 Other awesome PokéBot projects:
 

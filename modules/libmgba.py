@@ -156,9 +156,11 @@ class LibmgbaEmulator:
         self._prev_pressed_inputs: int = 0
         self._pressed_inputs: int = 0
         self._held_inputs: int = 0
+        self._is_shutdown = False
+        self._atexit_callback = self.shutdown
 
         if not is_test_run:
-            atexit.register(self.shutdown)
+            atexit.register(self._atexit_callback)
             self._core._callbacks.savedata_updated.append(self.backup_current_save_game)
 
     def _reset_audio(self) -> None:
@@ -229,17 +231,33 @@ class LibmgbaEmulator:
 
         console.print("Updated `current_state.ss1`!")
 
-    def shutdown(self) -> None:
+    def shutdown(self, save_state: bool = True) -> None:
         """
         This method is called whenever the bot shuts down, either because and error occurred or because
         the user initiated the exit (by pressing Escape or closing the window.)
 
         It's saving the current emulator state into a save state file so that the next time the bot starts,
         it can just continue where it has been so rudely interrupted.
-        """
-        console.print("[yellow]Shutting down...[/]")
 
-        self.create_save_state()
+        Passing `save_state=False` tears down the emulator without overwriting `current_state.ss1`; this
+        is used when restarting the emulator with a different save file.
+        """
+        if self._is_shutdown:
+            return
+        self._is_shutdown = True
+        atexit.unregister(self._atexit_callback)
+
+        if save_state:
+            console.print("[yellow]Shutting down...[/]")
+            self.create_save_state()
+
+        if self._audio_stream is not None:
+            try:
+                self._audio_stream.stop(ignore_errors=True)
+                self._audio_stream.close(ignore_errors=True)
+            except Exception:
+                pass
+            self._audio_stream = None
 
     def backup_current_save_game(self) -> None:
         """

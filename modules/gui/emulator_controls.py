@@ -1,8 +1,12 @@
+import shutil
+import threading
+import time
 import tkinter.font
 import webbrowser
 from textwrap import dedent
-from tkinter import Menu, Tk, ttk
-from typing import Union
+from tkinter import Menu, Tk, Toplevel, ttk
+from pathlib import Path
+from typing import Callable, Union
 
 from showinfm import show_in_file_manager
 
@@ -14,6 +18,11 @@ from modules.gui.scaling import scaled
 from modules.libmgba import LibmgbaEmulator
 from modules.memory import GameState, get_game_state
 from modules.modes import get_bot_modes
+from modules.operator_device import (
+    OperatorDeviceError,
+    download_save_from_operator,
+    upload_save_to_operator,
+)
 from modules.version import pokebot_name, pokebot_version
 
 
@@ -38,6 +47,9 @@ class EmulatorControls:
         self.profile_menu: Menu | None = None
         self.help_menu: Menu | None = None
         self.debug_menu: Menu | None = None
+        self._upload_in_progress = False
+        self._download_in_progress = False
+        self._operator_dialog: Toplevel | None = None
 
     def get_additional_width(self) -> int:
         return 0
@@ -58,6 +70,11 @@ class EmulatorControls:
         self.emulator_menu.add_command(
             label="Take Screenshot", command=lambda: context.emulator.take_screenshot("manual")
         )
+        self.emulator_menu.add_separator()
+        self.emulator_menu.add_command(
+            label="Download Save from Operator Cartridge", command=self._download_save_from_operator
+        )
+        self.emulator_menu.add_command(label="Upload Save to Operator Cartridge", command=self._upload_save_to_operator)
         self.emulator_menu.add_separator()
         self.emulator_menu.add_command(label="Reset", command=context.emulator.reset)
 
@@ -104,6 +121,9 @@ class EmulatorControls:
         self.update()
 
     def remove_from_window(self) -> None:
+        if self._operator_dialog is not None:
+            self._operator_dialog.destroy()
+            self._operator_dialog = None
         if self.frame:
             self.frame.destroy()
 
@@ -338,6 +358,229 @@ class EmulatorControls:
         if is_the_user_sure:
             context.stats.clear_current_shiny_phase()
             context.message = "Shiny phase stats have been reset to zero."
+
+    def _show_operator_confirmation(self, title: str, message: str, on_confirm: Callable[[], None]) -> None:
+        if self._operator_dialog is not None:
+            self._operator_dialog.lift()
+            return
+
+        # This dialog is intentionally non-blocking. The emulator loop drives Tk via
+        # window.update(), so a nested blocking event loop (like ask_for_confirmation uses)
+        # would freeze the window before its buttons can respond.
+        dialog = Toplevel(self.window)
+        self._operator_dialog = dialog
+        dialog.title(title)
+        dialog.transient(self.window)
+        dialog_closed = [False]
+
+        def close_dialog(*_args) -> None:
+            if dialog_closed[0]:
+                return
+            dialog_closed[0] = True
+            if self._operator_dialog is dialog:
+                self._operator_dialog = None
+            dialog.destroy()
+
+        def confirm() -> None:
+            close_dialog()
+            on_confirm()
+
+        dialog.protocol("WM_DELETE_WINDOW", close_dialog)
+        dialog.bind("<Escape>", close_dialog)
+        dialog.rowconfigure(0, weight=1)
+        dialog.columnconfigure(0, weight=1)
+
+        frame = ttk.Frame(dialog, padding=10)
+        frame.pack(fill="both", expand=True)
+        label = ttk.Label(
+            frame,
+            text=message,
+            anchor="center",
+            justify="center",
+            wraplength=scaled(320),
+        )
+        label.pack(pady=15)
+
+        button_frame = ttk.Frame(frame)
+        button_frame.pack(pady=(0, 10))
+        yes_button = ttk.Button(button_frame, text="Yes", command=confirm, cursor="hand2")
+        yes_button.grid(row=0, column=0, padx=10)
+        no_button = ttk.Button(button_frame, text="No", command=close_dialog, cursor="hand2")
+        no_button.grid(row=0, column=1, padx=10)
+
+        # Let Tk compute the space needed for the wrapped text and the buttons, rather than
+        # guessing a fixed height that can clip the buttons at larger UI scales.
+        dialog.update_idletasks()
+        dialog_width = max(dialog.winfo_reqwidth(), scaled(420))
+        dialog_height = dialog.winfo_reqheight()
+        dialog.geometry(f"{dialog_width}x{dialog_height}")
+        dialog.minsize(dialog_width, dialog_height)
+
+        dialog.lift()
+        dialog.focus_force()
+        yes_button.focus_set()
+
+    def _transfer_in_progress(self) -> bool:
+        if self._upload_in_progress or self._download_in_progress:
+            context.message = "An Operator save transfer is already in progress..."
+            self.update()
+            return True
+        return False
+
+    def _upload_save_to_operator(self):
+        if context.emulator is None or self._transfer_in_progress():
+            return
+        self._show_operator_confirmation(
+            "Upload Save to Operator",
+            dedent("""\
+                    This will upload the emulator's current save file to the game
+                    cartridge in the Operator, overwriting the save that is currently
+                    on the cartridge.
+
+                    Please make sure you have saved your progress in-game first.
+                    Are you sure you want to proceed?
+                    """),
+            self._start_upload_save_to_operator,
+        )
+
+    def _download_save_from_operator(self):
+        if context.emulator is None or self._transfer_in_progress():
+            return
+        self._show_operator_confirmation(
+            "Download Save from Operator",
+            dedent("""\
+                    This will download the save file from the game cartridge in the
+                    Operator, replace the emulator's current save with it, and
+                    restart the emulator.
+
+                    Any unsaved progress in the current emulator session will be lost.
+                    Are you sure you want to proceed?
+                    """),
+            self._start_download_save_from_operator,
+        )
+
+    def _start_download_save_from_operator(self):
+        self._download_in_progress = True
+        context.message = "Downloading save from the Operator cartridge..."
+        self.update()
+        self.window.update_idletasks()
+
+        def run_download() -> None:
+            try:
+                save_data = download_save_from_operator()
+            except OperatorDeviceError as error:
+                self._download_in_progress = False
+                context.message = f"Download from Operator failed: {error}"
+                console.print(f"[bold red]Download from Operator failed:[/] {error}")
+                return
+            except Exception as error:
+                self._download_in_progress = False
+                context.message = f"Download from Operator failed: {error}"
+                console.print_exception()
+                return
+
+            from modules.main import submit_to_work_queue
+
+            submit_to_work_queue(lambda: self._apply_downloaded_save(save_data))
+
+        threading.Thread(target=run_download, name="operator-save-download", daemon=True).start()
+
+    def _apply_downloaded_save(self, save_data: bytes) -> None:
+        try:
+            if context.emulator is None or context.profile is None:
+                self._download_in_progress = False
+                return
+
+            profile = context.profile
+            save_path = profile.path / "current_save.sav"
+            state_path = profile.path / "current_state.ss1"
+            saves_directory = profile.path / "saves"
+            states_directory = profile.path / "states"
+            saves_directory.mkdir(exist_ok=True)
+            states_directory.mkdir(exist_ok=True)
+            timestamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+
+            old_save = save_path.read_bytes() if save_path.exists() else None
+            if old_save is not None:
+                (saves_directory / f"{timestamp}_before_operator_download.sav").write_bytes(old_save)
+            old_state_backup: Path | None = None
+            if state_path.exists():
+                old_state_backup = states_directory / f"{timestamp}_before_operator_download.ss1"
+                shutil.copyfile(state_path, old_state_backup)
+
+            old_emulator = context.emulator
+            old_emulator.shutdown(save_state=False)
+            save_path.write_bytes(save_data)
+            if state_path.exists():
+                state_path.unlink()
+
+            try:
+                new_emulator = LibmgbaEmulator(profile, context.gui.on_frame)
+            except Exception:
+                # Put the previous save/state back so the bot remains usable.
+                if old_save is None:
+                    save_path.unlink(missing_ok=True)
+                else:
+                    save_path.write_bytes(old_save)
+                if old_state_backup is not None and old_state_backup.exists():
+                    shutil.copyfile(old_state_backup, state_path)
+                raise
+
+            context.emulator = new_emulator
+            context.frame = 0
+            context.set_manual_mode()
+        except Exception as error:
+            self._download_in_progress = False
+            context.message = f"Failed to load the downloaded save: {error}"
+            console.print_exception()
+            return
+
+        self._download_in_progress = False
+        context.message = f"Downloaded save from the Operator cartridge ({len(save_data):,} B) and restarted emulator."
+        console.print(f"[green]{context.message}[/]")
+
+    def _start_upload_save_to_operator(self):
+        if context.emulator is None:
+            return
+        try:
+            save_data = context.emulator.read_save_data()
+        except Exception as error:
+            context.message = f"Could not read the emulator's save data: {error}"
+            console.print_exception()
+            self.update()
+            return
+
+        self._upload_in_progress = True
+        context.message = "Uploading save to the Operator cartridge..."
+        self.update()
+        self.window.update_idletasks()
+
+        last_reported = [-1]
+
+        def report_progress(percent: int) -> None:
+            if percent == 100 or percent - last_reported[0] >= 5:
+                last_reported[0] = percent
+                context.message = f"Uploading save to the Operator cartridge... {percent}%"
+
+        def run_upload() -> None:
+            try:
+                upload_save_to_operator(save_data, progress_callback=report_progress)
+            except OperatorDeviceError as error:
+                self._upload_in_progress = False
+                context.message = f"Upload to Operator failed: {error}"
+                console.print(f"[bold red]Upload to Operator failed:[/] {error}")
+                return
+            except Exception as error:
+                self._upload_in_progress = False
+                context.message = f"Upload to Operator failed: {error}"
+                console.print_exception()
+                return
+
+            self._upload_in_progress = False
+            context.message = f"Save uploaded to the Operator cartridge ({len(save_data):,} B) and verified."
+            console.print(f"[green]{context.message}[/]")
+
+        threading.Thread(target=run_upload, name="operator-save-upload", daemon=True).start()
 
 
 class DebugTab:
