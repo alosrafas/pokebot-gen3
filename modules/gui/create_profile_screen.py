@@ -1,5 +1,6 @@
 import re
-from tkinter import StringVar, Tk, simpledialog, ttk
+import threading
+from tkinter import StringVar, Tk, Toplevel, simpledialog, ttk
 from typing import Union, Callable
 
 import plyer
@@ -7,7 +8,7 @@ from PIL import Image, ImageOps, ImageTk
 
 from modules.console import console
 from modules.gui.scaling import get_integer_ui_scale, scaled
-from modules.operator_device import OperatorDeviceError, import_profile_from_operator
+from modules.operator_device import import_profile_from_operator
 from modules.profiles import Profile, create_profile, list_available_profiles, profile_directory_exists
 from modules.roms import ROM, list_available_roms
 from modules.runtime import get_sprites_path
@@ -23,6 +24,8 @@ class CreateProfileScreen:
         self.enable_profile_selection_screen = enable_profile_selection_screen
         self.return_profile = return_profile
         self.frame: ttk.Frame | None = None
+        self._operator_import_dialog: Toplevel | None = None
+        self._operator_import_in_progress = False
 
     def enable(self) -> None:
         self.window.rowconfigure(0, weight=1)
@@ -47,8 +50,103 @@ class CreateProfileScreen:
         self._add_form()
 
     def disable(self) -> None:
+        if self._operator_import_dialog is not None:
+            self._operator_import_dialog.destroy()
+            self._operator_import_dialog = None
+        self._operator_import_in_progress = False
         if self.frame:
             self.frame.destroy()
+
+    def _start_operator_import(self, profile_name: str, on_error: Callable[[str], None]) -> None:
+        if self._operator_import_in_progress:
+            return
+        self._operator_import_in_progress = True
+
+        state: dict = {
+            "stage": "Checking Operator cartridge...",
+            "percent": None,
+            "done": False,
+            "profile": None,
+            "error": None,
+        }
+
+        dialog = Toplevel(self.window)
+        self._operator_import_dialog = dialog
+        dialog.title("Importing from Operator")
+        dialog.transient(self.window)
+        dialog.resizable(False, False)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: None)
+        dialog.bind("<Escape>", lambda _event: "break")
+
+        frame = ttk.Frame(dialog, padding=15)
+        frame.pack(fill="both", expand=True)
+        stage_label = ttk.Label(frame, text=state["stage"], wraplength=scaled(320), anchor="center")
+        stage_label.pack(pady=(0, 10))
+        progress_label = ttk.Label(frame, text="")
+        progress_label.pack(pady=(0, 4))
+        progress_bar = ttk.Progressbar(frame, mode="indeterminate", maximum=100, length=scaled(300))
+        progress_bar.pack(fill="x")
+        progress_bar.start(15)
+
+        dialog.update_idletasks()
+        dialog_width = max(dialog.winfo_reqwidth(), scaled(380))
+        dialog_height = dialog.winfo_reqheight()
+        dialog.geometry(f"{dialog_width}x{dialog_height}")
+        dialog.minsize(dialog_width, dialog_height)
+        dialog.lift()
+        dialog.focus_force()
+
+        def report(stage: str, percent: int | None = None) -> None:
+            state["stage"] = stage
+            state["percent"] = percent
+
+        def close_dialog() -> None:
+            if self._operator_import_dialog is dialog:
+                self._operator_import_dialog = None
+            dialog.destroy()
+
+        def poll() -> None:
+            if self._operator_import_dialog is not dialog:
+                return
+            stage_label.config(text=state["stage"])
+            percent = state["percent"]
+            if percent is None:
+                if str(progress_bar.cget("mode")) != "indeterminate":
+                    progress_bar.stop()
+                    progress_bar.config(mode="indeterminate")
+                    progress_bar.start(15)
+                progress_label.config(text="")
+            else:
+                if str(progress_bar.cget("mode")) != "determinate":
+                    progress_bar.stop()
+                    progress_bar.config(mode="determinate")
+                progress_bar["value"] = percent
+                progress_label.config(text=f"{percent}%")
+
+            if state["done"]:
+                progress_bar.stop()
+                close_dialog()
+                self._operator_import_in_progress = False
+                if state["error"] is not None:
+                    on_error(state["error"])
+                    return
+                profile = state["profile"]
+                console.print(f"[green]Imported profile [cyan]{profile.path.name}[/] from Operator.[/]")
+                self.return_profile(profile)
+                return
+
+            self.window.after(50, poll)
+
+        def run_import() -> None:
+            try:
+                state["profile"] = import_profile_from_operator(profile_name, progress_callback=report)
+            except Exception as error:
+                state["error"] = str(error)
+            finally:
+                state["done"] = True
+
+        threading.Thread(target=run_import, name="operator-profile-import", daemon=True).start()
+        self.window.after(50, poll)
 
     def _show_return_button(self, row: int = 0) -> None:
         button = ttk.Button(
@@ -206,18 +304,13 @@ class CreateProfileScreen:
             )
 
         def handle_import_from_operator_press():
-            name = sv_name.get()
-            message_label.config(text="Reading ROM and save from Operator...", foreground="")
-            message_label.grid(row=3, column=0, columnspan=2)
-            self.window.update_idletasks()
-            try:
-                profile = import_profile_from_operator(name)
-            except OperatorDeviceError as error:
-                message_label.config(text=str(error), foreground="red")
+            def show_error(error_message: str) -> None:
+                message_label.config(text=error_message, foreground="red")
                 message_label.grid(row=3, column=0, columnspan=2)
-                return
-            console.print(f"[green]Imported profile [cyan]{profile.path.name}[/] from Operator.[/]")
-            self.return_profile(profile)
+
+            message_label.config(text="")
+            message_label.grid_remove()
+            self._start_operator_import(sv_name.get(), show_error)
 
         button_container = ttk.Frame(container, padding=(0, 15, 0, 5))
         button_container.grid(row=2, column=0, columnspan=2)
@@ -279,13 +372,11 @@ class CreateProfileScreen:
             )
             if profile_name is None:
                 return
-            try:
-                profile = import_profile_from_operator(profile_name.strip())
-            except OperatorDeviceError as error:
-                message.config(text=str(error), foreground="red")
-                return
-            console.print(f"[green]Imported profile [cyan]{profile.path.name}[/] from Operator.[/]")
-            self.return_profile(profile)
+
+            def show_error(error_message: str) -> None:
+                message.config(text=error_message, foreground="red")
+
+            self._start_operator_import(profile_name.strip(), show_error)
 
         button_container = ttk.Frame(group)
         button_container.grid(row=1, column=0)

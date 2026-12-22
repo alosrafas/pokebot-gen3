@@ -359,8 +359,16 @@ def _install_rom(dumped_rom_path: Path, dumped_rom: ROM) -> tuple[ROM, Path | No
     return load_rom_data(destination), destination
 
 
-def import_profile_from_operator(profile_name: str, port: str | None = None) -> Profile:
-    """Dump the ROM and save from the cartridge in the Operator and create a new profile from them."""
+def import_profile_from_operator(
+    profile_name: str,
+    port: str | None = None,
+    progress_callback: Callable[[str, int | None], None] | None = None,
+) -> Profile:
+    """Dump the ROM and save from the cartridge in the Operator and create a new profile from them.
+
+    ``progress_callback`` is called with a status message and an optional percentage (0-100).
+    A percentage of ``None`` means the current stage has no measurable progress.
+    """
     if not profile_name or not PROFILE_NAME_PATTERN.match(profile_name):
         raise OperatorDeviceError(
             "Profile names can only contain letters, numbers, spaces, underscores and hyphens."
@@ -370,6 +378,11 @@ def import_profile_from_operator(profile_name: str, port: str | None = None) -> 
     if profile_directory_exists(profile_name):
         raise OperatorDeviceError(f'A profile named "{profile_name}" already exists.')
 
+    def report(stage: str, percent: int | None = None) -> None:
+        if progress_callback is not None:
+            progress_callback(stage, percent)
+
+    report("Checking Operator cartridge...")
     status = get_operator_status(port)
     cartridge = _require_cartridge(status)
     if cartridge.get("platform") != "GBA":
@@ -391,7 +404,13 @@ def import_profile_from_operator(profile_name: str, port: str | None = None) -> 
             dumped_rom_path = temp_dir / "cartridge.gba"
             dumped_save_path = temp_dir / "cartridge.sav"
 
-            _run_cartool(_port_arguments(port, ["rom", str(dumped_rom_path)]))
+            report("Dumping ROM from cartridge...", 0)
+            rom_progress = (
+                (lambda percent: progress_callback("Dumping ROM from cartridge...", percent))
+                if progress_callback is not None
+                else None
+            )
+            _run_cartool(_port_arguments(port, ["rom", str(dumped_rom_path)]), progress_callback=rom_progress)
             try:
                 dumped_rom = load_rom_data(dumped_rom_path)
             except InvalidROMError as error:
@@ -403,6 +422,7 @@ def import_profile_from_operator(profile_name: str, port: str | None = None) -> 
             if not dumped_rom.is_gen3:
                 raise OperatorDeviceError("The ROM on the cartridge is not a supported Pokémon Gen 3 ROM.")
 
+            report("Dumping save from cartridge...")
             _run_cartool(_port_arguments(port, ["save", str(dumped_save_path)]))
             save_data = dumped_save_path.read_bytes()
             if len(save_data) != save_size:
@@ -410,6 +430,7 @@ def import_profile_from_operator(profile_name: str, port: str | None = None) -> 
                     f"Save size mismatch: expected {save_size} bytes, read {len(save_data)} bytes."
                 )
 
+            report("Creating profile...")
             rom, created_rom_path = _install_rom(dumped_rom_path, dumped_rom)
             try:
                 profile = create_profile(profile_name, rom)
