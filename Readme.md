@@ -74,6 +74,37 @@ Environment overrides:
 - `OPSDK_PORT=/dev/...` — use a specific serial port instead of auto-detecting the Operator.
 - `OPSDK_DIR=/path/to/operator-sdk-c` — build against a local Operator SDK source checkout instead of fetching the pinned upstream revision.
 
+# 🐧 Linux arm64 AppImage
+
+A self-contained **Linux arm64 (aarch64) AppImage** can be built and run without installing Python, mGBA bindings, Tk, audio libraries, or the Operator helper on the target machine.
+
+**Running the AppImage**
+
+```sh
+chmod +x Pokebot-Gen3-<version>-linux-arm64.AppImage
+./Pokebot-Gen3-<version>-linux-arm64.AppImage
+```
+
+- Built on Debian 12 (glibc 2.36) for broad Linux compatibility; requires an arm64 Linux desktop with X11 or Wayland/XWayland.
+- Includes Tk/Tcl, X11 libraries, fonts/fontconfig, PortAudio/ALSA, mGBA/libmgba-py, and a prebuilt `cartool` helper, so the Operator features work without CMake, Git, a compiler, or network access on the target machine.
+- User data is stored in `$XDG_DATA_HOME/pokebot-gen3` (usually `~/.local/share/pokebot-gen3`), with `profiles/`, `roms/`, and `plugins/` directories created automatically. Override with `POKEBOT_DATA_DIR=/path/to/data`.
+- If your system does not have FUSE (`libfuse2`), run it with:
+  ```sh
+  ./Pokebot-Gen3-<version>-linux-arm64.AppImage --appimage-extract-and-run
+  ```
+  or extract it with `--appimage-extract` and launch `squashfs-root/AppRun`.
+
+**Building the AppImage**
+
+The build runs in an arm64 Docker container (works with Colima/Docker Desktop on macOS or Docker on Linux):
+
+```sh
+# Make sure Docker/Colima is running, e.g. `colima start`
+./packaging/linux-appimage/build.sh
+```
+
+The resulting file is placed in `dist/Pokebot-Gen3-<version>-linux-arm64.AppImage`. The build caches the Debian builder image, mGBA/libmgba-py and Python virtualenv under `build/linux-arm64/`. Optional environment variables: `POKEBOT_BUILD_IMAGE` (default `pokebot-linux-arm64-builder:bookworm`), `POKEBOT_VERSION`, and `REBUILD_IMAGE=1` to rebuild the builder image.
+
 # ✨ Preamble
 
 You are welcome to use or stream the bot in any way you want, including streaming your own 24/7 Prof. Oak challenge streams.

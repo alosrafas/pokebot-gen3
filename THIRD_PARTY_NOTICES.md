@@ -31,6 +31,14 @@ https://github.com/epilogue-co/operator-sdk-c
 The `mgba/` bindings are downloaded at runtime by the bot's dependency setup and are not
 checked into this repository.
 
+## Linux AppImage build
+
+The Linux arm64 AppImage bundles mGBA/libmgba-py, the Epilogue Operator SDK helper
+(`cartool`), Python runtime dependencies, and runtime libraries from Debian 12
+(Tcl/Tk, X11, fontconfig/freetype, DejaVu fonts, ALSA/PortAudio, etc.). Their
+licence notices are included in the AppImage under
+`usr/share/doc/pokebot-third-party/`.
+
 ## Data and test assets
 
 - Decompiled symbol tables and related data come from the pret decompilation projects:

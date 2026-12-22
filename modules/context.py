@@ -4,7 +4,7 @@ import threading
 from typing import Generator, Optional, TYPE_CHECKING, Callable
 
 from modules.config import Config
-from modules.runtime import get_base_path
+from modules.runtime import get_base_path, get_resource_path
 
 if TYPE_CHECKING:
     from modules.gui import PokebotGui
@@ -29,7 +29,7 @@ def _initialise_config() -> None:
     overwriting them for each update, while the user can have their own real
     config files that will not be touched.
     """
-    config_templates_path = get_base_path() / "modules" / "config" / "templates"
+    config_templates_path = get_resource_path() / "modules" / "config" / "templates"
     profiles_path = get_base_path() / "profiles"
     if not profiles_path.exists():
         os.mkdir(profiles_path)

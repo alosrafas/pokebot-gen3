@@ -1,5 +1,6 @@
 import atexit
 import queue
+import sys
 import time
 import zlib
 from collections import deque
@@ -9,6 +10,30 @@ from typing import Callable
 
 import PIL.Image
 import PIL.PngImagePlugin
+
+# On Linux packaged builds, libportaudio is bundled inside the application instead of
+# being installed system-wide. sounddevice locates it via ctypes.util.find_library(),
+# which only consults the system linker cache, so point it at the bundled copy first.
+if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+    import ctypes.util
+    from modules.runtime import get_resource_path
+
+    _original_find_library = ctypes.util.find_library
+
+    def _find_library_with_bundle(name: str):
+        if name in ("portaudio", "libportaudio.so.2"):
+            resource_root = get_resource_path()
+            for candidate in (
+                resource_root / "libportaudio.so.2",
+                resource_root / "lib" / "libportaudio.so.2",
+                resource_root.parent.parent / "lib" / "libportaudio.so.2",
+            ):
+                if candidate.is_file():
+                    return str(candidate)
+        return _original_find_library(name)
+
+    ctypes.util.find_library = _find_library_with_bundle
+
 import sounddevice
 
 import mgba.audio

@@ -23,7 +23,7 @@ from typing import Any, Callable
 
 from modules.profiles import Profile, create_profile, profile_directory_exists
 from modules.roms import ROM, InvalidROMError, list_available_roms, load_rom_data
-from modules.runtime import get_base_path
+from modules.runtime import get_base_path, get_resource_path, is_frozen
 
 ROMS_DIRECTORY = get_base_path() / "roms"
 PROFILE_NAME_PATTERN = re.compile(r"^[-_a-zA-Z0-9 ]+$")
@@ -76,6 +76,12 @@ def _cartool_candidates(source_dir: Path, build_dir: Path) -> list[Path]:
     def add(path: Path | None) -> None:
         if path is not None and path not in candidates:
             candidates.append(path)
+
+    suffixes = [".exe"] if os.name == "nt" else [""]
+    if is_frozen():
+        for suffix in suffixes:
+            add(get_resource_path() / "tools" / "cartool" / f"cartool{suffix}")
+            add(get_resource_path() / "bin" / f"cartool{suffix}")
 
     names = {"cartool.exe", "cartool"} if os.name == "nt" else {"cartool"}
     for directory in (build_dir, source_dir / "build"):
@@ -194,6 +200,12 @@ def find_cartool(force_recheck: bool = False) -> Path:
         if _is_usable_cartool(candidate):
             _cartool_path = candidate
             return candidate
+
+    if is_frozen():
+        raise OperatorDeviceError(
+            "The bundled Operator helper (`cartool`) is missing or incompatible with this build. "
+            "Set `OPSDK_CARTOOL` to a working cartool binary for this platform."
+        )
 
     built = _build_cartool(source_dir, build_dir)
     _cartool_path = built

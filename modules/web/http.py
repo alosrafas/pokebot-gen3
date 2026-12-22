@@ -27,7 +27,7 @@ from modules.pokedex import get_pokedex
 from modules.pokemon_party import get_party
 from modules.pokemon_storage import get_pokemon_storage
 from modules.roamer import get_roamer
-from modules.runtime import get_base_path
+from modules.runtime import get_base_path, get_resource_path
 from modules.state_cache import StateCacheItem
 from modules.version import pokebot_version, pokebot_name
 from modules.web.http_stream import add_subscriber
@@ -1032,7 +1032,7 @@ def http_server(host: str, port: int) -> web.AppRunner:
     async def http_index(request: web.Request):
         raise web.HTTPFound(location="/static/index.html")
 
-    route.static("/static", get_base_path() / "modules" / "web" / "static")
+    route.static("/static", get_resource_path() / "modules" / "web" / "static")
 
     server = web.Application()
     server.add_routes(route)

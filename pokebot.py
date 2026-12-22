@@ -9,7 +9,7 @@ import signal
 import sys
 from dataclasses import dataclass
 
-from modules.runtime import get_base_path
+from modules.runtime import get_base_path, is_frozen
 from modules.version import pokebot_name, pokebot_version
 
 OS_NAME = platform.system()
@@ -114,7 +114,7 @@ def parse_arguments(bot_mode_names: list[str]) -> StartupSettings:
 
 
 if __name__ == "__main__":
-    can_update_and_install_dependencies = not (get_base_path() / ".is_frozen").exists()
+    can_update_and_install_dependencies = not is_frozen() and not (get_base_path() / ".is_frozen").exists()
 
     if can_update_and_install_dependencies:
         from requirements import check_requirements
