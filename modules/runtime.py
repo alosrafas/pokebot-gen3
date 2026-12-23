@@ -37,6 +37,12 @@ def get_base_path() -> Path:
         override = os.environ.get("POKEBOT_DATA_DIR")
         if override:
             base_path = Path(override).expanduser()
+        elif sys.platform == "win32":
+            local_app_data = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+            if local_app_data:
+                base_path = Path(local_app_data) / "PokebotGen3"
+            else:
+                base_path = Path.home() / "AppData" / "Local" / "PokebotGen3"
         elif sys.platform == "darwin":
             base_path = Path.home() / "Library" / "Application Support" / "PokebotGen3"
         else:

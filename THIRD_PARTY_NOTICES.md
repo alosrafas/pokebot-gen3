@@ -47,6 +47,14 @@ The macOS `.app` bundle includes mGBA/libmgba-py, the Epilogue Operator SDK help
 packages and in this notice file. The app is ad-hoc signed only and is not notarized
 by Apple.
 
+## Windows build
+
+The Windows portable ZIP includes the official `libmgba-py` win64 bindings
+(mGBA/libmgba-py and their bundled runtime DLLs), the Epilogue Operator SDK helper
+(`cartool.exe`), Python runtime dependencies, `pywin32`, PortAudio DLLs from
+`_sounddevice_data`, and Tcl/Tk. Their respective licence notices are bundled with
+their packages and in this notice file.
+
 ## Data and test assets
 
 - Decompiled symbol tables and related data come from the pret decompilation projects:

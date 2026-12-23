@@ -1,0 +1,58 @@
+name: Build Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version string (optional; defaults to tag or dev-<sha>)"
+        required: false
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - "packaging/windows/**"
+      - ".github/workflows/build-windows-release.yml"
+    tags:
+      - "*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.13 (x64)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: "x64"
+
+      - name: Build portable Windows ZIP
+        shell: pwsh
+        env:
+          POKEBOT_INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $version = $env:POKEBOT_INPUT_VERSION
+          if (-not $version) {
+            if ($env:GITHUB_REF_TYPE -eq "tag") {
+              $version = $env:GITHUB_REF_NAME
+            } else {
+              $version = "dev-$($env:GITHUB_SHA.Substring(0, 7))"
+            }
+          }
+          ./packaging/windows/build.ps1 -Version $version
+
+      - name: Upload portable Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pokebot-Gen3-windows-x64
+          path: dist/*windows-x64.zip
+          if-no-files-found: error

@@ -146,6 +146,41 @@ Outputs in `dist/`:
 
 PyInstaller cannot cross-compile macOS architectures: run the script on an Apple Silicon Mac for `macos-arm64`, or on an Intel Mac for `macos-x86_64` (the script also detects the current architecture automatically).
 
+# 🪟 Windows Portable ZIP (x64)
+
+A portable Windows release is built as a ZIP containing `Pokebot-Gen3\Pokebot-Gen3.exe` and its `_internal\` files. It opens a **console window with logs alongside the GUI**, and requires no Python, CMake, Git, WSL, or Operator SDK installation on the target PC.
+
+**Running the Windows build**
+
+1. Download `Pokebot-Gen3-<version>-windows-x64.zip` (from a build artifact/release).
+2. Unzip it and run:
+   ```text
+   Pokebot-Gen3\Pokebot-Gen3.exe
+   ```
+3. A console window opens with the bot log output and the Tk GUI opens as well.
+4. User data is stored in `%LOCALAPPDATA%\PokebotGen3` (`profiles\`, `roms\`, `plugins\` are created automatically). Override with `POKEBOT_DATA_DIR=C:\path\to\data`.
+
+- Bundled pieces: Python 3.13 x64, Python dependencies (`pywin32`, Pillow, sounddevice/PortAudio DLLs, etc.), Tcl/Tk, mGBA/libmgba-py Windows DLLs, and a prebuilt x64 `cartool.exe` Operator helper.
+- The executable is unsigned, so Windows SmartScreen may show “Windows protected your PC” → **More info → Run anyway**. A code-signing certificate is needed to remove that warning.
+
+**Building the Windows ZIP**
+
+No Windows machine is required: use the **Build Windows release** GitHub Actions workflow (`.github/workflows/build-windows-release.yml`):
+
+- Go to the repo’s **Actions** tab → **Build Windows release** → **Run workflow** (optionally enter a version).
+- It runs on `windows-latest`, builds `cartool.exe` with CMake/MSVC, downloads the official Windows mGBA bindings, runs PyInstaller and uploads the ZIP artifact `Pokebot-Gen3-windows-x64`.
+- Pushing a tag also triggers the workflow; the tag name is used as the version.
+
+Alternatively, on an x64 Windows PC with Python 3.11–3.15, CMake, Git and Visual Studio Build Tools (MSVC) installed:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+# optional:
+powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -Version 1.0.0 -Python C:\Path\python.exe
+```
+
+The result is written to `dist\Pokebot-Gen3-<version>-windows-x64.zip`. PyInstaller cannot cross-compile Windows executables from macOS/Linux, so use GitHub Actions or a Windows machine.
+
 # ✨ Preamble
 
 You are welcome to use or stream the bot in any way you want, including streaming your own 24/7 Prof. Oak challenge streams.
