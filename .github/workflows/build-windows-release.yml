@@ -54,5 +54,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Pokebot-Gen3-windows-x64
-          path: dist/*windows-x64.zip
+          path: build/windows/pyinstaller-dist/Pokebot-Gen3/**
           if-no-files-found: error
