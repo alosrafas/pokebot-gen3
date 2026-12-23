@@ -39,6 +39,14 @@ The Linux arm64 AppImage bundles mGBA/libmgba-py, the Epilogue Operator SDK help
 licence notices are included in the AppImage under
 `usr/share/doc/pokebot-third-party/`.
 
+## macOS app build
+
+The macOS `.app` bundle includes mGBA/libmgba-py, the Epilogue Operator SDK helper
+(`cartool`), Python runtime dependencies, Tcl/Tk, and PortAudio (from
+`_sounddevice_data`). Their respective licence notices are bundled with their
+packages and in this notice file. The app is ad-hoc signed only and is not notarized
+by Apple.
+
 ## Data and test assets
 
 - Decompiled symbol tables and related data come from the pret decompilation projects:

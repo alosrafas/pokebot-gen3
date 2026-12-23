@@ -37,6 +37,8 @@ def get_base_path() -> Path:
         override = os.environ.get("POKEBOT_DATA_DIR")
         if override:
             base_path = Path(override).expanduser()
+        elif sys.platform == "darwin":
+            base_path = Path.home() / "Library" / "Application Support" / "PokebotGen3"
         else:
             xdg_data_home = os.environ.get("XDG_DATA_HOME")
             data_root = Path(xdg_data_home).expanduser() if xdg_data_home else Path.home() / ".local" / "share"

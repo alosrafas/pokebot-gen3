@@ -110,6 +110,42 @@ The resulting files are placed in `dist/Pokebot-Gen3-<version>-linux-arm64.AppIm
 
 Building x86_64 on an Apple Silicon Mac works through Colima's QEMU emulation (slower on the first build, then cached). Building on a native x86_64 Linux/Windows/WSL Docker host is faster but produces the same Debian 12-based AppImage.
 
+# 🍎 macOS App
+
+A native macOS **`Pokebot-Gen3.app`** bundle can be built and run without installing Python, mGBA bindings, Tk, audio libraries, CMake, or the Operator helper on the target Mac. The build script native-compiles for the current Mac architecture (`arm64` on Apple Silicon, `x86_64` on Intel Macs).
+
+**Running the app**
+
+- Open `dist/Pokebot-Gen3.app`, or install it from the generated DMG/ZIP (`Pokebot-Gen3-<version>-macos-<arch>.dmg` / `.zip`) by dragging the app to Applications.
+- The app is **ad-hoc signed, not Developer ID signed or notarized**. On another Mac, if Gatekeeper blocks a downloaded copy, right-click the app → **Open**, or clear the quarantine flag:
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Pokebot-Gen3.app
+  ```
+  For warning-free distribution, sign with an Apple Developer ID and notarize it.
+- Bundled pieces: Python runtime and dependencies, mGBA/libmgba-py, Tcl/Tk, PortAudio, and a native arm64/x86_64 `cartool` Operator helper. Operator features work without CMake, Git, a compiler, Homebrew, or network access on the target Mac.
+- User data is stored in `~/Library/Application Support/PokebotGen3` (`profiles/`, `roms/`, `plugins/` are created automatically). Override with `POKEBOT_DATA_DIR=/path/to/data`.
+- For CLI/headless use, run the inner executable:
+  ```sh
+  ./Pokebot-Gen3.app/Contents/MacOS/Pokebot-Gen3 --help
+  ./Pokebot-Gen3.app/Contents/MacOS/Pokebot-Gen3 --headless --no-audio <profile>
+  ```
+
+**Building the app**
+
+```sh
+# On the Mac architecture you want to build for:
+./packaging/macos/build.sh
+```
+
+Requires macOS with Xcode Command Line Tools, CMake (`brew install cmake`), Git, and a supported Python 3.11–3.15 (override with `POKEBOT_PYTHON=/path/to/python` if needed). The first build downloads/built mGBA/libmgba-py and Python packages, then caches them under `build/macos-<arch>/`.
+
+Outputs in `dist/`:
+- `Pokebot-Gen3.app`
+- `Pokebot-Gen3-<version>-macos-<arch>.zip`
+- `Pokebot-Gen3-<version>-macos-<arch>.dmg`
+
+PyInstaller cannot cross-compile macOS architectures: run the script on an Apple Silicon Mac for `macos-arm64`, or on an Intel Mac for `macos-x86_64` (the script also detects the current architecture automatically).
+
 # ✨ Preamble
 
 You are welcome to use or stream the bot in any way you want, including streaming your own 24/7 Prof. Oak challenge streams.
